@@ -4,6 +4,7 @@
 - Mouse:   실제 마우스. Overlay: 모든 창 위에 뜨는 투명한 층(X11의 것은 x11.py, 윈도우의 것은 win.py)
 - Desk:    위의 것들을 묶어 앱이 쓰는 부분
 """
+import contextlib
 import threading
 import time
 from collections import deque
@@ -126,6 +127,7 @@ class Wheel:
 
     def __init__(self, mouse):
         self.mouse, self.lock, self.live = mouse, threading.Lock(), False
+        self.hold = getattr(mouse, "hold", contextlib.nullcontext)
         self.stop()
 
     def stop(self):
@@ -167,8 +169,9 @@ class Wheel:
             n = int(left + np.sign(left) * 1e-6)
             self.sent[k] += n
             for _ in range(abs(n)):
-                self.mouse.button(True, more if n > 0 else less)
-                self.mouse.button(False, more if n > 0 else less)
+                with self.hold():
+                    self.mouse.button(True, more if n > 0 else less)
+                    self.mouse.button(False, more if n > 0 else less)
 
     def start(self):
         """카메라와 따로 1초에 120번 움직인다."""

@@ -26,7 +26,7 @@ from .moment import Last
 from .notice import short, tell
 from .panel import Panel
 from .pen import MOUSE, RED, SIZES, Pen
-from .places import HOME, WIN, read_image, show, write_image
+from .places import HOME, WIN, read_image, show
 from .recorder import Recorder
 from .robot_view import RobotStage
 from .scan import ScanSession
@@ -471,7 +471,7 @@ def main(argv=None):
         say(f"카메라: {lens}", 6)
 
     def keep_moment():
-        """방금 이상했던 때의 손 움직임을 남기고, 개발자에게 알릴지 묻는다. 그때의 화면은 함께 보내겠다고 할 때만 파일로 쓴다."""
+        """방금 이상했던 때의 손 움직임을 남기고, 개발자에게 알릴지 묻는다. 그때의 화면도 찍어 두지만 파일로는 쓰지 않는다."""
         odd.clear()
         if not last.seen():
             say("지난 30초 동안 보인 손이 없습니다", 8)
@@ -486,17 +486,19 @@ def main(argv=None):
             try:
                 path = odd["path"] = rows.save(view, size, touch)
                 print(f"방금 이상했어: {path}", flush=True)
-                say(f"지난 30초의 손 움직임을 남겼습니다(영상 없음): {short(path)}. 개발자에게도 알릴까요?", 12)
+                asked = " 화면도 한 장 찍었지만 저장하지 않았습니다. 개발자에게 알릴까요?" if odd.get("picture") is not None else ""       # 벌써 "남기기만"을 골랐으면 묻지 않는다
+                say(f"손 움직임을 남겼습니다(영상 없음): {short(path)}.{asked}", 12)
             except OSError as e:
                 say(f"남기지 못했습니다: {e}", 8)
         threading.Thread(target=work, name="moment").start()
-        panel.open_menu(["알리기", "화면 사진도 함께", "남기기만"], prefix="odd")
+        panel.open_menu(["알리기", "남기기만"], prefix="odd")
 
     def tell_odd(i):
         """알리는 화면을 브라우저에 띄운다. 여기서 보내는 것은 없고, 사용자가 읽고 동의한 뒤 직접 올린다."""
         panel.close_menu()
-        if i == 2 or not odd:
-            say("이 컴퓨터에만 남겼습니다")
+        if i == 1 or not odd:
+            odd.clear()                 # 찍어 둔 화면도 버린다
+            say("손 움직임만 이 컴퓨터에 남겼습니다. 찍은 화면은 버렸습니다")
             return
         gaps = len(stamps) - 1
         info = {"HandDesk": __version__, "운영체제": report.system(), "카메라": f"{lens or '파일'} {first[0]}x{first[1]}",
@@ -507,14 +509,11 @@ def main(argv=None):
         def work():
             for th in saving:
                 th.join()               # 남기는 중에 바로 골랐으면 다 쓸 때까지 기다린다
-            path, picture = odd.get("path"), None
+            path = odd.get("path")
             if not path:                # 남기지 못했다. 까닭은 이미 알렸다
                 return
             try:
-                if i == 1 and odd["picture"] is not None:
-                    picture = path.with_name(path.name.removesuffix(".json.gz") + ".png")
-                    write_image(picture, odd["picture"])
-                page = report.make(path, info, picture)
+                page = report.serve(report.make(path, info, odd.pop("picture", None)))
             except OSError as e:
                 say(f"알리는 글을 만들지 못했습니다: {e}", 8)
                 return
@@ -721,7 +720,7 @@ def main(argv=None):
             odd_pressed[0] = now
             if now - was < 0.7 or any(th.name == "moment" for th in threading.enumerate()):
                 return                  # X를 누르고 있으면 되풀이해 불린다. 쓰는 중에 또 쓰지 않는다
-            panel.close_menu() if panel.menu_open and panel.prefix == "odd" else keep_moment()
+            tell_odd(1) if panel.menu_open and panel.prefix == "odd" else keep_moment()
         elif name and name.startswith("odd:"):
             tell_odd(int(name[4:]))
         elif name == "help":

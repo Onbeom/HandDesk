@@ -26,6 +26,8 @@ BEGAN = HOME / "handdesk.began"     # 윈도우에서 켠 때를 알려고 둔�
 ICON = Path(__file__).resolve().parent / "handdesk.svg"
 SOON = 6.0              # 켠 지 이만큼(초) 안에 또 누른 것은 끄려는 것이 아니라 켜지기를 기다리다 누른 것이다
 
+AGAIN = 1.0             # 끈 뒤 이만큼(초)은 또 눌러도 켜지 않는다. 금방 꺼지면 겹쳐 누른 것이 도로 켜는 것으로 보이기 때문이다
+
 
 def tell(words, more="", bad=False):
     """알림. bad: 켜지 못한 것처럼 놓치면 안 되는 것."""
@@ -109,6 +111,7 @@ def switch(args):
                 tell("HandDesk가 켜져 있지 않습니다")
             elif off(found):
                 tell("HandDesk를 껐습니다")
+                time.sleep(AGAIN)       # 차례(alone)를 쥔 채 기다린다
             else:
                 tell("HandDesk를 끝내는 중입니다", "녹화를 저장하고 있을 수 있습니다")
             return 0

@@ -798,6 +798,38 @@ def test_clicks_reach_the_program_below_but_not_through_the_panel(virtual):
             below.wait()
 
 
+BOTH = r"""
+import threading
+import numpy as np
+from handdesk.desktop import Mouse, Screen, Wheel
+mouse, wheel = Mouse(Screen()), Wheel(Mouse(Screen()))          # Desk처럼 연결을 따로 쓴다
+mouse.move((600, 500))
+back = threading.Thread(target=lambda: [wheel.push(np.array([0, -1.0]), now=True) for _ in range(300)])
+back.start()
+for _ in range(300):
+    mouse.key("Control_L", between=[4])
+back.join()
+print("ok")
+"""
+
+
+@pytest.mark.skipif(not (shutil.which("Xvfb") and shutil.which("xev")), reason="Xvfb와 xev가 필요")
+def test_scrolling_does_not_slip_into_a_zoom(virtual, tmp_path):
+    """미끄러지는 스크롤은 뒤에서 따로 나간다. 확대하느라 Ctrl을 누르고 있는 사이에 끼어들면 스크롤이 확대가 된다."""
+    with open(tmp_path / "log", "w") as log:                    # 기록이 길어 파이프로 받으면 막힌다
+        below = subprocess.Popen(["stdbuf", "-oL", "xev", "-geometry", "1280x720+0+0", "-event", "button"], env=virtual, stdout=log)
+        try:
+            time.sleep(0.7)
+            out = subprocess.run([sys.executable, "-c", BOTH], env=virtual, capture_output=True, text=True, timeout=60)
+            assert out.stdout.strip() == "ok", out.stdout + out.stderr
+            time.sleep(0.5)
+        finally:
+            below.kill()
+            below.wait()
+    seen = re.findall(r"ButtonPress event[^B]*?state (0x\w+), button (\d)", (tmp_path / "log").read_text())
+    assert len(seen) == 600 and set(seen) == {("0x4", "4"), ("0x0", "5")}
+
+
 KEYS = '''
 """펜을 쓰는 동안 원래 창이 없어지거나 가려져도, 펜을 끝낸 뒤 친 자판이 어느 창엔가 간다."""
 import ctypes as C, time

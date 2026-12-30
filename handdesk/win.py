@@ -4,6 +4,7 @@
 창 하나로 하면 손 표시가 그려진 자리에서 다른 프로그램을 누를 수 없다.
 """
 import base64
+import contextlib
 import ctypes as C
 import os
 import subprocess
@@ -203,6 +204,8 @@ def _send(inputs):
 
 class Mouse(Hand):
     """실제 마우스와 자판."""
+
+    hold = contextlib.nullcontext       # key와 휠 한 칸이 저마다 SendInput 한 번이라 끼어들 틈이 없다. 물려받은 것은 X11을 부른다
 
     def where(self):
         p = Point()

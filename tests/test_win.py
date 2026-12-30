@@ -66,6 +66,17 @@ def test_buttons_and_keys_become_windows_input(win, monkeypatch):
     assert sent[2] == [(1, 0xA2, 0), (0, 0x800, 120), (0, 0x800, 120), (1, 0xA2, 2)]
 
 
+def test_wheel_turns_without_x11(win, monkeypatch):
+    """휠은 X11의 Mouse에서 물려받은 것을 쓸 수 있다. 윈도우에 없는 것을 부르면 처음 스크롤할 때 앱이 끝난다."""
+    from handdesk.desktop import Wheel
+    sent = []
+    monkeypatch.setattr(win, "_send", lambda x: sent.extend(ctypes.c_int32(i.one.mouse.data).value for i in x))
+    wheel = Wheel(win.Mouse(win.Screen()))
+    wheel.push(np.array([0, 2.0]), now=True)
+    wheel.push(np.array([0, -1.0]), now=True)
+    assert sent == [120, 120, -120]
+
+
 def test_every_key_we_use_is_known(win):
     from handdesk.signs import KEYS
     for what in KEYS.values():

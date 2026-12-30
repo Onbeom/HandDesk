@@ -2,8 +2,10 @@
 
 Overlay는 모든 창 위에 뜨며, 버튼이 있는 자리만 마우스를 받고 나머지는 아래 창으로 지나간다. 윈도우용(win.py)이 이것을 물려받아 창을 다루는 부분만 바꾼다.
 """
+import contextlib
 import ctypes as C
 import os
+import threading
 import time
 from pathlib import Path
 
@@ -190,9 +192,18 @@ class Mouse:
     """실제 마우스. 좌표는 주 모니터의 왼쪽 위가 (0, 0)."""
 
     log = None                  # 한 일을 적을 곳(moment.Last.did)
+    turn = threading.RLock()    # 모든 마우스가 함께 쓴다
 
     def __init__(self, screen):
         self.s = screen
+
+    @contextlib.contextmanager
+    def hold(self):
+        """이 안에서 보낸 것 사이에 다른 마우스가 보낸 것이 끼어들지 않는다. 뒤에서 도는 휠은 연결을 따로 쓰므로, 자판을 누르고 있는 사이에 들어오면 스크롤이 확대가 된다.
+        연결이 다르면 보낸 차례대로 처리된다는 보장이 없어, 놓기 전에 화면 서버가 다 처리할 때까지 기다린다."""
+        with self.turn:
+            yield
+            self.s.x.XSync(self.s.d, 0)
 
     def where(self):
         v = [C.c_long() for _ in range(2)] + [C.c_int() for _ in range(4)] + [C.c_uint()]
@@ -216,14 +227,14 @@ class Mouse:
         if self.log:
             self.log("key", *names)
         codes = [self.s.x.XKeysymToKeycode(self.s.d, self.s.x.XStringToKeysym(n.encode())) for n in names]
-        for c in codes:
-            self.s.tst.XTestFakeKeyEvent(self.s.d, c, 1, 0)
-        for b in between:
-            self.button(True, b)
-            self.button(False, b)
-        for c in reversed(codes):
-            self.s.tst.XTestFakeKeyEvent(self.s.d, c, 0, 0)
-        self.s.x.XFlush(self.s.d)
+        with self.hold():
+            for c in codes:
+                self.s.tst.XTestFakeKeyEvent(self.s.d, c, 1, 0)
+            for b in between:
+                self.button(True, b)
+                self.button(False, b)
+            for c in reversed(codes):
+                self.s.tst.XTestFakeKeyEvent(self.s.d, c, 0, 0)
 
     def zoom(self, steps):
         """포인터 아래의 창을 확대(양수)하거나 축소한다. 대개는 Ctrl을 누른 채 휠, 휠로 커지지 않는 프로그램은 자판으로."""

@@ -1,4 +1,5 @@
 """앱 전체를 창 없이 돌린다. 카메라와 추적기 대신 정해 둔 손을 넣고, 버튼은 자판과 같은 길로 누른다."""
+import base64
 import threading
 import time
 
@@ -10,6 +11,7 @@ from handdesk import app, settings, signs
 from handdesk.mesh import cube
 from handdesk.tracker import Detection
 
+from test_report import opened
 from test_signs import FIST, UP, V, shape
 
 W, H, FPS = 640, 360, 25
@@ -188,22 +190,23 @@ def test_odd_moment_is_kept_without_pictures(run, tmp_path, monkeypatch):
     assert told[-1] == "버튼 odd" and any("검지 붙임" in s and "카메라 창" in s for s in told)
 
 
-def test_odd_moment_can_be_told_with_or_without_the_screen(run, tmp_path, monkeypatch):
+def test_odd_moment_can_be_told_and_the_screen_is_never_saved(run, tmp_path, monkeypatch):
     from handdesk import moment
+    pages = []
     monkeypatch.setattr(moment, "FOLDER", tmp_path / "moments")
     monkeypatch.setattr(app, "show", lambda p: pytest.fail("창 없이 돌릴 때는 브라우저를 띄우지 않는다"))
+    monkeypatch.setattr(app.report, "serve", lambda page: pages.append(page) or "http://127.0.0.1/")
     hands = lambda n: [seen(shape(index=0.35), (200 + n, 200), 0.05 if 20 <= n < 40 else 0.9)]
-    _, shown = run(hands, {2: "fold", 50: "odd", 55: "odd:2"}, 60)
-    assert "odd:0" in shown[52] and "odd:0" not in shown[58]
-    assert [p.name.split(".", 1)[1] for p in (tmp_path / "moments").iterdir()] == ["json.gz"]         # 남기기만: 알리는 글도 화면도 만들지 않는다
+    _, shown = run(hands, {2: "fold", 50: "odd", 55: "odd:1"}, 60)
+    assert "odd:0" in shown[52] and "odd:0" not in shown[58] and not pages                           # 남기기만
     for p in (tmp_path / "moments").iterdir():
         p.unlink()
-    run(hands, {2: "fold", 50: "odd", 55: "odd:1"}, 60)
-    files = {p.name.split(".", 1)[1]: p for p in (tmp_path / "moments").iterdir()}
-    assert sorted(files) == ["html", "json.gz", "png"]
-    text = files["html"].read_text(encoding="utf-8")
-    assert files["png"].name in text and "검지 붙임" in text and "카메라: 파일 640x360" in text and str(tmp_path) not in text
-    assert cv2.imread(str(files["png"])).shape == (H, W, 3)
+    run(hands, {2: "fold", 50: "odd", 55: "odd:0"}, 60)
+    assert [p.name.split(".", 1)[1] for p in (tmp_path / "moments").iterdir()] == ["json.gz"]         # 화면도 알리는 글도 파일로 남지 않는다
+    [page] = pages
+    data = opened(page)
+    assert "검지 붙임" in data["text"] and "카메라: 파일 640x360" in data["text"] and str(tmp_path) not in data["text"]
+    assert cv2.imdecode(np.frombuffer(base64.b64decode(data["picture"]), np.uint8), cv2.IMREAD_COLOR).shape == (H, W, 3)
 
 
 def test_holding_the_key_keeps_one_moment_and_never_stops_the_app(run, tmp_path, monkeypatch):

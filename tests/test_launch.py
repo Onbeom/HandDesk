@@ -2,6 +2,8 @@
 import os
 import subprocess
 import sys
+import threading
+import time
 
 import pytest
 
@@ -59,6 +61,22 @@ def test_press_while_quitting_does_not_start_it_again(desk):
     with open(os.path.join(os.environ["XDG_RUNTIME_DIR"], "handdesk.lock"), "w") as lock:       # 먼저 누른 것이 끄는 중
         fcntl.flock(lock, fcntl.LOCK_EX)
         assert launch.switch([]) == 0 and "끄는 중" in said[-1][0] and len(said) == 1
+
+
+def test_press_right_after_quitting_does_not_start_it_again(desk, monkeypatch):
+    said, start = desk
+    p = start()
+    monkeypatch.setattr(launch, "SOON", 0.0)
+    monkeypatch.setattr(launch, "running", lambda real=launch.running: [x for x in real() if p.poll() is None])
+    first = threading.Thread(target=launch.switch, args=([],))
+    first.start()
+    p.wait(5)
+    until = time.monotonic() + 5
+    while not said and time.monotonic() < until:
+        time.sleep(0.02)
+    monkeypatch.setattr(launch.subprocess, "Popen", lambda *a, **k: pytest.fail("도로 켰다"))
+    assert "껐습니다" in said[-1][0] and launch.switch([]) == 0 and "끄는 중" in said[-1][0]
+    first.join(5)
 
 
 def test_asking_to_start_another_way_does_not_quit(desk, monkeypatch):
