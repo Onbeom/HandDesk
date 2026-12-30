@@ -1,0 +1,5 @@
+mediapipe==0.10.21
+onnxruntime-gpu==1.26.0; sys_platform == "linux"
+onnxruntime==1.26.0; sys_platform == "win32"
+cv2_enumerate_cameras==1.4.0; sys_platform == "win32"
+pytest

@@ -1,0 +1,67 @@
+# 윈도우용 설치 파일을 만든다. 올릴 때마다 만들어 시험하고, 릴리스를 만들면 그 릴리스에 붙인다.
+name: windows
+on:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exe:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: pip install -r requirements.txt pyinstaller==6.22.3
+      - name: 준비
+        run: python tools/windows/prepare.py
+      - name: 시험
+        run: python -m pytest -q tests/test_win.py tests/test_core.py tests/test_check.py tests/test_moment.py tests/test_report.py tests/test_cameras.py tests/test_panel.py tests/test_pen.py tests/test_signs.py
+      - name: exe 만들기
+        run: pyinstaller --noconfirm tools/windows/handdesk.spec
+      - name: exe 켜 보기
+        run: python tools/windows/try.py dist/HandDesk/HandDesk.exe
+      - name: 설치 파일 만들기
+        shell: pwsh
+        run: |
+          $v = python -c "import handdesk; print(handdesk.__version__)"
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$v" tools\windows\setup.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: 설치해서 켜 보기
+        shell: pwsh
+        run: |
+          $setup = (Get-Item dist\HandDesk-*-Setup.exe).FullName
+          Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$env:RUNNER_TEMP\HandDesk" -Wait
+          python tools/windows/try.py "$env:RUNNER_TEMP\HandDesk\HandDesk.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HandDesk-Setup
+          path: dist/HandDesk-*-Setup.exe
+          if-no-files-found: error
+  attach:                       # 쓰기 권한은 내려받은 꾸러미가 도는 위의 일이 아니라 여기에만 준다
+    if: github.event_name == 'release'
+    needs: exe
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: HandDesk-Setup
+      - name: 릴리스에 붙이기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" HandDesk-*-Setup.exe -R "$GITHUB_REPOSITORY" --clobber
